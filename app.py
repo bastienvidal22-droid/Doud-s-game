@@ -234,10 +234,11 @@ def pending_block(me):
     track_card(track, big=True)
     playable = sources.is_playable(track)
     if track.get("youtube_id"):
-        with st.expander("🎧 Écouter la version qui passera pendant la partie"):
-            st.video(f"https://www.youtube.com/watch?v={track['youtube_id']}")
+        st.markdown('<div class="muted">🎧 La version qui passera pendant la partie :</div>', unsafe_allow_html=True)
+        st.video(f"https://www.youtube.com/watch?v={track['youtube_id']}")
     elif not playable:
-        st.warning("Impossible de trouver une version jouable de ce son. Essaie un autre lien.")
+        st.warning("Impossible de trouver une version jouable de ce son. Choisis une version ci-dessous.")
+    version_picker(track)
     c1, c2 = st.columns(2)
     if c1.button("✅ Oui, je l'ajoute", type="primary", use_container_width=True, disabled=not playable):
         error = store.mutate(lambda d: store.add_track(d, me, track))
@@ -250,6 +251,37 @@ def pending_block(me):
     if c2.button("↩️ Non, autre chose", use_container_width=True):
         ss.pending = None
         st.rerun()
+
+
+def version_picker(track):
+    """Permet de choisir une autre vidéo YouTube si la version trouvée n'est pas la bonne."""
+    others = [v for v in track.get("yt_options", []) if v["id"] != track.get("youtube_id")]
+    with st.expander("🔁 Pas la bonne version ?", expanded=not track.get("youtube_id")):
+        for v in others[:5]:
+            c1, c2 = st.columns([5, 1], vertical_alignment="center")
+            with c1:
+                track_card(
+                    {"title": v["title"], "artist": v["channel"],
+                     "cover": f"https://i.ytimg.com/vi/{v['id']}/mqdefault.jpg"},
+                    f"YouTube · {v['length']}" if v.get("length") else "YouTube",
+                )
+            if c2.button("Celle-ci", key=f"yt-{v['id']}", use_container_width=True):
+                ss.pending = {**track, "youtube_id": v["id"]}
+                st.rerun()
+        with st.form("yt_link", clear_on_submit=True, border=False):
+            c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
+            link = c1.text_input("Ou colle le lien YouTube de la bonne version", placeholder="https://youtu.be/…")
+            if c2.form_submit_button("OK", use_container_width=True) and link:
+                m = sources.YT_RE.search(link)
+                if not m:
+                    st.error("Ce n'est pas un lien YouTube.")
+                else:
+                    try:
+                        sources.youtube_oembed(m.group(1))
+                        ss.pending = {**track, "youtube_id": m.group(1)}
+                        st.rerun()
+                    except sources.ResolveError as e:
+                        st.error(str(e))
 
 
 def add_block():
@@ -383,18 +415,38 @@ def live_view():
 def host_login():
     st.markdown('<div class="hero"><div class="eyebrow">Espace hôte</div><div class="name">🎛️ Animer la partie</div></div>',
                 unsafe_allow_html=True)
-    if store.ADMIN_PASSWORD is None:
-        st.warning("Ajoute ADMIN_PASSWORD dans les secrets de l'app Streamlit pour activer l'espace hôte.")
+    data = store.load()
+    if not store.host_password_exists(data):
+        st.info("Première visite : crée le mot de passe de l'espace hôte. Garde-le pour toi !")
+        with st.form("create_pw", border=False):
+            pw = st.text_input("Nouveau mot de passe hôte", type="password")
+            pw2 = st.text_input("Confirme le mot de passe", type="password")
+            if st.form_submit_button("Créer et entrer", type="primary", use_container_width=True):
+                if len(pw) < 4:
+                    st.error("Choisis au moins 4 caractères.")
+                elif pw != pw2:
+                    st.error("Les deux mots de passe ne sont pas identiques.")
+                else:
+
+                    def create(d):
+                        if store.host_password_exists(d):
+                            return "Un mot de passe hôte vient d'être créé, recharge la page."
+                        store.set_host_password(d, pw)
+
+                    error = store.mutate(create)
+                    if error:
+                        st.error(error)
+                    else:
+                        ss.is_host = True
+                        st.rerun()
         return
     with st.form("login", border=False):
         pw = st.text_input("Mot de passe hôte", type="password")
         if st.form_submit_button("Entrer", type="primary", use_container_width=True):
-            if pw == store.ADMIN_PASSWORD:
+            if store.check_host_password(store.load(fresh=True), pw):
                 ss.is_host = True
                 st.rerun()
             st.error("Mot de passe incorrect")
-    if not store.CLOUD:
-        st.caption("Mode test local : le mot de passe est « admin ».")
 
 
 def prep_screen(data):
@@ -465,6 +517,16 @@ def prep_screen(data):
                                      max_per_player=int(quota), start_at=int(start_at), bonus=bonus)
 
                 run(save, "Réglages enregistrés")
+
+        if not store.ADMIN_PASSWORD:
+            with st.expander("🔑 Changer le mot de passe hôte"):
+                with st.form("change_pw", border=False):
+                    new_pw = st.text_input("Nouveau mot de passe", type="password")
+                    if st.form_submit_button("Changer") and new_pw:
+                        if len(new_pw) < 4:
+                            st.error("Choisis au moins 4 caractères.")
+                        else:
+                            run(lambda d: store.set_host_password(d, new_pw), "Mot de passe changé")
 
     with tab_tracks:
         st.caption("Les propriétaires restent cachés, pour que tu puisses jouer aussi. Retire ici un son illisible.")

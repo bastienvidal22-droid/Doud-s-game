@@ -6,6 +6,7 @@ chaque plateforme, puis on retrouve le morceau sur YouTube pour la lecture.
 """
 
 import html
+import json
 import re
 from urllib.parse import parse_qs, urlparse
 
@@ -51,6 +52,7 @@ def new_track(**fields):
         "deezer_id": "",
         "preview_url": "",
         "soundcloud_url": "",
+        "duration": 0,
     }
     track.update({k: v for k, v in fields.items() if v})
     return track
@@ -169,6 +171,7 @@ def from_spotify(kind, spotify_id, url):
     if kind != "track":
         raise ResolveError("C'est un lien d'album ou de playlist : partage directement le titre.")
     title = artist = cover = ""
+    duration = 0
     try:
         # Avec un navigateur classique Spotify renvoie une page vide (appli JS) :
         # on se présente comme un aperçu de lien pour obtenir les balises meta.
@@ -180,6 +183,7 @@ def from_spotify(kind, spotify_id, url):
         title = _meta(page, "og:title")
         artist = _meta(page, "music:musician_description") or _meta(page, "og:description").split(" · ")[0]
         cover = _meta(page, "og:image")
+        duration = int(_meta(page, "music:duration") or 0)
     except requests.RequestException:
         pass
     if not title:
@@ -196,6 +200,7 @@ def from_spotify(kind, spotify_id, url):
         source="spotify",
         source_url=f"https://open.spotify.com/track/{spotify_id}",
         spotify_id=spotify_id,
+        duration=duration,
     )
 
 
@@ -207,6 +212,7 @@ def _deezer_to_track(d):
         source="deezer",
         source_url=d.get("link", ""),
         deezer_id=str(d.get("id", "")),
+        duration=int(d.get("duration") or 0),
         preview_url=d.get("preview", ""),
     )
 
@@ -248,6 +254,7 @@ def from_apple(url):
         source="apple",
         source_url=r.get("trackViewUrl", url),
         preview_url=r.get("previewUrl", ""),
+        duration=int((r.get("trackTimeMillis") or 0) / 1000),
     )
 
 
@@ -284,23 +291,137 @@ def search(query, limit=6):
     return [_deezer_to_track(d) for d in data.get("data", [])]
 
 
-def find_youtube(artist, title):
-    """Premier résultat YouTube pour « artiste titre » (sans clé d'API)."""
-    query = f"{artist} {title}".strip()
-    if not query:
-        return ""
+QUERY_NOISE_RE = re.compile(
+    r"\s*[\(\[][^\)\]]*(feat|ft\.|radio edit|edit|version|remaster|mix)[^\)\]]*[\)\]]",
+    re.IGNORECASE,
+)
+# Mots qui signalent une autre version que l'originale (sauf s'ils sont dans le vrai titre).
+BAD_WORDS = {
+    "live": 4, "cover": 5, "remix": 4, "karaoke": 6, "karaoké": 6, "reaction": 6, "réaction": 6,
+    "8d": 6, "slowed": 6, "sped": 6, "nightcore": 6, "instrumental": 5, "acoustic": 3,
+    "acoustique": 3, "extended": 3, "longue": 3, "1 hour": 6, "1 heure": 6, "tutorial": 6,
+    "piano": 3, "concert": 4, "mix": 2, "lyrics": 2, "paroles": 2, "parodie": 6, "clean": 2,
+}
+
+
+def _norm(text):
+    text = (text or "").casefold()
+    text = re.sub(r"[^\w\s]", " ", text)
+    return " ".join(text.split())
+
+
+def _seconds(length):
     try:
-        page = _get("https://www.youtube.com/results", {"search_query": query}).text
+        parts = [int(p) for p in (length or "").split(":")]
+    except ValueError:
+        return 0
+    total = 0
+    for p in parts:
+        total = total * 60 + p
+    return total
+
+
+def _walk_videos(node, out):
+    if isinstance(node, dict):
+        v = node.get("videoRenderer")
+        if v and v.get("videoId"):
+            runs = (v.get("longBylineText") or v.get("ownerText") or {}).get("runs") or [{}]
+            out.append({
+                "id": v["videoId"],
+                "title": "".join(r.get("text", "") for r in (v.get("title") or {}).get("runs", [])),
+                "channel": runs[0].get("text", ""),
+                "length": (v.get("lengthText") or {}).get("simpleText", ""),
+                "verified": bool(v.get("ownerBadges")),
+            })
+        for child in node.values():
+            _walk_videos(child, out)
+    elif isinstance(node, list):
+        for child in node:
+            _walk_videos(child, out)
+
+
+def youtube_search(query):
+    """Résultats de recherche YouTube (sans clé d'API) : id, titre, chaîne, durée."""
+    try:
+        page = requests.get(
+            "https://www.youtube.com/results",
+            params={"search_query": query, "hl": "fr", "gl": "FR"},
+            headers={**UA, "Cookie": "CONSENT=YES+1; SOCS=CAI"},
+            timeout=TIMEOUT,
+        ).text
     except requests.RequestException:
-        return ""
-    m = re.search(r'"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"', page)
-    return m.group(1) if m else ""
+        return []
+    m = re.search(r"var ytInitialData = (\{.*?\});</script>", page, re.S)
+    videos = []
+    if m:
+        try:
+            _walk_videos(json.loads(m.group(1)), videos)
+        except ValueError:
+            pass
+    if not videos:  # page inattendue : on se rabat sur les identifiants bruts
+        ids = re.findall(r'"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"', page)
+        videos = [{"id": i, "title": "", "channel": "", "length": "", "verified": False} for i in ids]
+    seen, unique = set(), []
+    for v in videos:
+        if v["id"] not in seen:
+            seen.add(v["id"])
+            unique.append(v)
+    return unique[:12]
+
+
+def _score(video, artist, title, duration, rank):
+    v_title, v_channel = _norm(video["title"]), _norm(video["channel"])
+    want_title, want_artist = _norm(QUERY_NOISE_RE.sub("", title)), _norm(artist)
+    score = 3 - 0.4 * rank
+    words = [w for w in want_title.split() if len(w) > 1] or want_title.split()
+    if words:
+        score += 4 * sum(w in v_title for w in words) / len(words)
+    main_artist = _norm(re.split(r",|&| feat| ft\.| x ", artist or "", flags=re.I)[0])
+    if main_artist and main_artist.replace(" ", "") in v_channel.replace(" ", ""):
+        score += 5
+    elif main_artist and main_artist in v_title:
+        score += 1.5
+    if v_channel.endswith("topic") or "vevo" in v_channel:
+        score += 2
+    if video.get("verified"):
+        score += 1.5
+    for word, malus in BAD_WORDS.items():
+        if re.search(rf"\b{re.escape(word)}\b", v_title) and word not in want_title:
+            score -= malus
+    length = _seconds(video.get("length"))
+    if duration and length:
+        gap = abs(length - duration)
+        # Les clips ont souvent une intro : un écart modéré reste acceptable.
+        score += 3 if gap <= 4 else 2 if gap <= 12 else 0.5 if gap <= 45 else -2 if gap <= 90 else -5
+    return score
+
+
+def youtube_candidates(artist, title, duration=0):
+    """Vidéos YouTube classées de la plus probable à la moins probable."""
+    clean = QUERY_NOISE_RE.sub("", title or "").strip()
+    query = f"{artist} {clean}".strip()
+    if not query:
+        return []
+    videos = youtube_search(query)
+    ranked = sorted(
+        enumerate(videos), key=lambda iv: -_score(iv[1], artist, title, duration, iv[0])
+    )
+    return [v for _, v in ranked]
+
+
+def find_youtube(artist, title, duration=0):
+    candidates = youtube_candidates(artist, title, duration)
+    return candidates[0]["id"] if candidates else ""
 
 
 def complete(track):
-    """Ajoute une vidéo YouTube aux morceaux qui n'en ont pas encore."""
-    if not track.get("youtube_id"):
-        track["youtube_id"] = find_youtube(track.get("artist", ""), track.get("title", ""))
+    """Choisit la meilleure vidéo YouTube et garde quelques alternatives à proposer."""
+    if track.get("youtube_id"):
+        return track
+    candidates = youtube_candidates(track.get("artist", ""), track.get("title", ""), track.get("duration", 0))
+    if candidates:
+        track["youtube_id"] = candidates[0]["id"]
+        track["yt_options"] = candidates[:6]
     return track
 
 

@@ -7,6 +7,8 @@ puis on écoute la playlist mélangée et on devine qui a mis quoi.
 
 - **Jouer** (page d'accueil) : chaque joueur touche son prénom, puis colle un lien
   (Spotify, Deezer, YouTube, Apple Music, SoundCloud) ou tape simplement « artiste titre ».
+  La vidéo YouTube jouée est choisie en comparant artiste, titre, chaîne et durée ;
+  « Pas la bonne version ? » permet d'en choisir une autre ou de coller son propre lien.
   Pendant la partie, la page affiche le son en cours et le classement en direct.
 - **Hôte** (protégée par mot de passe) : réglages de l'édition (thème, quota, bonus),
   suivi de la participation, lancement, puis écran de jeu pour la télé
@@ -17,8 +19,9 @@ puis on écoute la playlist mélangée et on devine qui a mis quoi.
 
 1. Remplacer le contenu du dépôt GitHub par ces fichiers (`app.py`, `store.py`, `sources.py`,
    `requirements.txt`, `.streamlit/config.toml`, `.gitignore`).
-2. Dans share.streamlit.io → l'app → **Settings → Secrets**, garder `BIN_ID` et `API_KEY`
-   et **ajouter** `ADMIN_PASSWORD` (voir `.streamlit/secrets.toml.example`).
+2. Dans share.streamlit.io → l'app → **Settings → Secrets**, garder `BIN_ID` et `API_KEY`.
+   Le mot de passe hôte se crée directement dans l'app, à la première visite de la page **Hôte**
+   (il est stocké haché dans le JSONBin). `ADMIN_PASSWORD` dans les secrets reste possible et prime.
 3. Les sons déjà dans le JSONBin (ancien format) sont repris automatiquement.
 
 ## Tester en local
@@ -28,4 +31,4 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Sans secrets, l'app enregistre dans `partie_locale.json` et le mot de passe hôte est `admin`.
+Sans secrets, l'app enregistre dans `partie_locale.json`.

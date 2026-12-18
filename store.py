@@ -1,5 +1,7 @@
 """Données de la partie : lecture/écriture (JSONBin ou fichier local) et règles du jeu."""
 
+import hashlib
+import hmac
 import json
 import os
 import random
@@ -20,8 +22,8 @@ def _secret(name):
 
 BIN_ID, API_KEY = _secret("BIN_ID"), _secret("API_KEY")
 CLOUD = bool(BIN_ID and API_KEY)
-# En local, sans secrets, le mot de passe hôte est « admin » pour pouvoir tester.
-ADMIN_PASSWORD = _secret("ADMIN_PASSWORD") or (None if CLOUD else "admin")
+# Optionnel : sinon le mot de passe hôte est créé depuis l'app et stocké (haché) dans les données.
+ADMIN_PASSWORD = _secret("ADMIN_PASSWORD")
 LOCAL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "partie_locale.json")
 BIN_URL = f"https://api.jsonbin.io/v3/b/{BIN_ID}"
 
@@ -99,6 +101,7 @@ def normalize(raw):
         "players": raw.get("players") or [],
         "play": raw.get("play"),
         "history": raw.get("history") or [],
+        "host_hash": raw.get("host_hash") or "",
     }
 
 
@@ -130,6 +133,29 @@ def mutate(change):
         return "La sauvegarde a échoué (vérifie la clé JSONBin)."
     _load_cached.clear()
     return None
+
+
+# --------------------------------------------------------------------------
+# Mot de passe hôte
+# --------------------------------------------------------------------------
+def _hash(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 120_000).hex()
+
+
+def host_password_exists(data):
+    return bool(ADMIN_PASSWORD or data.get("host_hash"))
+
+
+def check_host_password(data, password):
+    if ADMIN_PASSWORD:
+        return hmac.compare_digest(password, str(ADMIN_PASSWORD))
+    salt, _, digest = (data.get("host_hash") or "").partition("$")
+    return bool(digest) and hmac.compare_digest(_hash(password, salt), digest)
+
+
+def set_host_password(data, password):
+    salt = os.urandom(8).hex()
+    data["host_hash"] = f"{salt}${_hash(password, salt)}"
 
 
 # --------------------------------------------------------------------------
@@ -172,6 +198,7 @@ def add_track(data, me, track):
             if t["user"] == me:
                 return "Tu as déjà ajouté ce son."
             return "Quelqu'un a déjà mis ce son 👀 Choisis-en un autre !"
+    track = {k: v for k, v in track.items() if k != "yt_options"}
     data["tracks"].append(
         {**track, "uid": os.urandom(5).hex(), "user": me,
          "added_at": datetime.now().isoformat(timespec="seconds")}
