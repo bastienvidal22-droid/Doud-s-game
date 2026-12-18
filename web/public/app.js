@@ -3,6 +3,7 @@
 const $app = document.getElementById("app");
 const path = location.pathname.replace(/\/+$/, "");
 const ROUTE = path.startsWith("/hote") ? "host" : path.startsWith("/archives") ? "archives" : "player";
+const fold = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 
 const params = new URLSearchParams(location.search);
 if (params.get("joueur")) localStorage.setItem("doud-me", params.get("joueur"));
@@ -94,6 +95,8 @@ function setToken(t) {
 function setState(s, fromPoll = false) {
   const prev = state;
   state = s;
+  // Le téléphone garde le prénom en mémoire : on l'oublie si l'hôte l'a retiré de la liste.
+  if (ROUTE === "player" && fromPoll && ui.me && !ui.joining && !(s.players || []).some((n) => fold(n) === fold(ui.me))) setMe("");
   if (ROUTE === "host") syncPlayer(prev);
   // Ne pas recharger un lecteur d'aperçu ouvert à cause d'un ajout d'un autre joueur
   if (fromPoll && document.querySelector(".yt-frame")) return;
@@ -686,8 +689,9 @@ const forms = {
   join: async () => {
     const n = ui.newName.trim();
     if (!n) return;
+    ui.joining = true;
     setMe(n);
-    await act("join");
+    try { await act("join"); } finally { ui.joining = false; }
     ui.newName = "";
   },
   find: () => doFind(),
