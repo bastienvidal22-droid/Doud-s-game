@@ -327,7 +327,27 @@ def add_block():
                 st.rerun()
 
 
+def diagnostic():
+    """TEMPORAIRE : affiche la réponse brute de YouTube Music vue depuis le serveur."""
+    body = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241211.01.00",
+                                   "hl": "fr", "gl": "FR"}},
+            "query": "Daft Punk One More Time",
+            "params": requests.utils.unquote(sources.YTMUSIC_SONGS_FILTER)}
+    try:
+        r = requests.post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", json=body,
+                          headers={**sources.UA, "Origin": "https://music.youtube.com",
+                                   "Referer": "https://music.youtube.com/"}, timeout=10)
+        st.write("status", r.status_code, "taille", len(r.text))
+        st.code(r.text[:1500])
+    except Exception as e:
+        st.write("erreur", repr(e))
+    st.write("résultats parsés", sources.ytmusic_search("Daft Punk One More Time")[:3])
+
+
 def page_player():
+    if st.query_params.get("diag") == "ytm":
+        diagnostic()
+        return
     data = store.load()
     game = data["game"]
     players = store.players_of(data)
