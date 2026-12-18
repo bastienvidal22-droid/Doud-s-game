@@ -489,16 +489,34 @@ def _score(video, artist, title, duration, rank):
     return score
 
 
+def _looks_like_album_track(video, artist, title):
+    """Signature d'un titre audio officiel publié par YouTube Music (chaîne « Artiste - Topic ») :
+    le titre de la vidéo est juste le nom du morceau, et la chaîne est celle de l'artiste."""
+    raw = _norm(video.get("title", ""))
+    want_raw = _norm(title)
+    if any(re.search(rf"\b{re.escape(w)}\b", raw) and w not in want_raw for w in BAD_WORDS):
+        return False  # remix, live, reprise… : pas la version de l'album
+    v_title = _norm(QUERY_NOISE_RE.sub("", video.get("title", "")))
+    want = _norm(QUERY_NOISE_RE.sub("", title or ""))
+    main_artist = _norm(re.split(r",|&| feat| ft\.| x ", artist or "", flags=re.I)[0]).replace(" ", "")
+    channel = _norm(video.get("channel", "")).replace(" topic", "").replace(" ", "")
+    return bool(want) and v_title == want and bool(main_artist) and main_artist in channel
+
+
 def youtube_candidates(artist, title, duration=0):
     """Vidéos YouTube classées de la plus probable à la moins probable."""
     clean = QUERY_NOISE_RE.sub("", title or "").strip()
     query = f"{artist} {clean}".strip()
     if not query:
         return []
-    songs = ytmusic_search(query)
-    videos = youtube_search(query)
-    scored = [(_score(v, artist, title, duration, i), v) for i, v in enumerate(songs)]
-    scored += [(_score(v, artist, title, duration, i), v) for i, v in enumerate(videos)]
+    pools = [ytmusic_search(query), youtube_search(query),
+             youtube_search(f'{query} "Provided to YouTube by"')]
+    scored = []
+    for pool in pools:
+        for i, v in enumerate(pool):
+            if not v.get("music") and _looks_like_album_track(v, artist, title):
+                v = {**v, "music": True}
+            scored.append((_score(v, artist, title, duration, i), v))
     seen, ranked = set(), []
     for _, v in sorted(scored, key=lambda sv: -sv[0]):
         if v["id"] not in seen:

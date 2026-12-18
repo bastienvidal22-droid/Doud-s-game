@@ -273,7 +273,11 @@ def version_picker(track):
                 st.rerun()
         with st.form("yt_link", clear_on_submit=True, border=False):
             c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
-            link = c1.text_input("Ou colle le lien YouTube de la bonne version", placeholder="https://youtu.be/…")
+            link = c1.text_input(
+                "Ou colle le lien de la bonne version",
+                placeholder="Lien YouTube ou YouTube Music",
+                help="Dans YouTube Music : ⋮ à côté du titre → Partager → Copier le lien.",
+            )
             if c2.form_submit_button("OK", use_container_width=True) and link:
                 m = sources.YT_RE.search(link)
                 if not m:
@@ -327,44 +331,7 @@ def add_block():
                 st.rerun()
 
 
-def diagnostic():
-    """TEMPORAIRE : détail brut de la recherche YouTube Music vue depuis le serveur."""
-    body = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241211.01.00",
-                                   "hl": "fr", "gl": "FR"}}, "query": "Gazo DIE"}
-    r = requests.post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", json=body,
-                      headers={**sources.UA, "Origin": "https://music.youtube.com",
-                               "Referer": "https://music.youtube.com/"}, timeout=10)
-    rows = []
-
-    def walk(o):
-        if isinstance(o, dict):
-            if "musicCardShelfRenderer" in o:
-                c = o["musicCardShelfRenderer"]
-                rows.append(("CARTE", "".join(x.get("text", "") for x in c.get("title", {}).get("runs", [])),
-                             "".join(x.get("text", "") for x in c.get("subtitle", {}).get("runs", []))))
-            if "musicResponsiveListItemRenderer" in o:
-                it = o["musicResponsiveListItemRenderer"]
-                cols = ["".join(x.get("text", "") for x in
-                                (c.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text", {}).get("runs", []))
-                        for c in it.get("flexColumns", [])]
-                rows.append(((it.get("playlistItemData") or {}).get("videoId"), *cols[:2]))
-            for v in o.values():
-                walk(v)
-        elif isinstance(o, list):
-            for v in o:
-                walk(v)
-
-    walk(r.json())
-    st.write(r.status_code, len(r.text), len(rows))
-    for row in rows[:25]:
-        st.text(" | ".join(str(x) for x in row))
-    st.write(sources.ytmusic_search("Gazo DIE")[:5])
-
-
 def page_player():
-    if st.query_params.get("diag") == "ytm":
-        diagnostic()
-        return
     data = store.load()
     game = data["game"]
     players = store.players_of(data)
