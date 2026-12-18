@@ -1,0 +1,8 @@
+[theme]
+base = "dark"
+primaryColor = "#FF5733"
+backgroundColor = "#14121a"
+secondaryBackgroundColor = "#1E1B26"
+
+[client]
+toolbarMode = "minimal"
