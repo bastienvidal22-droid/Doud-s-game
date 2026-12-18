@@ -680,7 +680,7 @@ const handlers = {
   pause: async () => { await act("pause", { paused: !state.play.paused }); },
   board: (el, ev) => { if (ev && ev.target.closest("[data-stop]") && !ev.target.closest(".icon-btn")) return; ui.board = !ui.board; render(); },
   fullscreen: () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); },
-  unblock: () => { ui.ytBlocked = false; player?.playVideo?.(); render(); },
+  unblock: () => { ui.ytBlocked = false; if (String(loadedId).startsWith("audio:")) audioEl.play().catch(() => {}); else player?.playVideo?.(); render(); },
   archive: async () => { if (confirm("Archiver cette édition ? La playlist est vidée pour l'année prochaine, le résultat part dans les archives.")) await act("archive"); },
   wipe: async () => { if (confirm("Effacer tous les sons et joueurs de cette édition ?")) await act("wipe"); },
 };
@@ -813,8 +813,9 @@ function ensurePlayer() {
       playerVars: { autoplay: 1, controls: 0, disablekb: 1, playsinline: 1, rel: 0 },
       events: {
         onReady: () => { playerReady = true; syncPlayer(null); },
-        onError: () => toast("Cette vidéo ne peut pas être lue ici. Passe au son suivant.", true),
+        onError: () => videoBlocked(),
         onStateChange: (e) => {
+          if (e.data === YT.PlayerState.PLAYING) videoPlaying();
           if (e.data === YT.PlayerState.PLAYING && ui.ytBlocked) { ui.ytBlocked = false; render(); }
         },
       },
@@ -823,42 +824,108 @@ function ensurePlayer() {
 }
 function unlockAudio() { ensurePlayer(); }
 
-function syncPlayer() {
+// Lecture d'un son à la télé. Si YouTube refuse la vidéo hors de son site (erreur 101/150),
+// on essaie les autres versions du titre, puis l'extrait Deezer en dernier recours.
+const override = {}; // uid -> id YouTube qui marche, ou "audio:<url>"
+const tried = {}; // uid -> ids déjà essayés
+let target = null; // { uid, title, artist, duration, start, paused }
+let fixing = null, persisted = {};
+const audioEl = new Audio();
+audioEl.preload = "auto";
+
+function wanted() {
   const b = bk();
   if (state?.host && b) {
-    const side = b.playing;
-    const t = b.match && side !== null ? (side === 0 ? b.match.a : b.match.b) : null;
-    if (!t?.youtube_id) { if (playerReady && loadedId) player.pauseVideo(); return; }
-    ensurePlayer();
-    if (!playerReady) return;
-    if (t.youtube_id !== loadedId || b.rev !== loadedRev) {
-      loadedId = t.youtube_id;
-      loadedRev = b.rev;
-      player.loadVideoById({ videoId: t.youtube_id, startSeconds: Math.max(state.game.start_at || 0, 30) });
+    const t = b.match && b.playing !== null ? (b.playing === 0 ? b.match.a : b.match.b) : null;
+    return t ? { t, start: Math.max(state.game.start_at || 0, 30), rev: b.rev, paused: false } : null;
+  }
+  if (!state?.host || state.game.status !== "jeu" || !state.play || state.play.ended) return null;
+  const t = state.play.current;
+  return t ? { t, start: state.game.start_at || 0, rev: state.play.rev, paused: state.play.paused } : null;
+}
+
+function syncPlayer() {
+  const w = wanted();
+  const id = w ? override[w.t.uid] || w.t.youtube_id : null;
+  if (!w || !id) {
+    if (playerReady && loadedId) player.pauseVideo();
+    audioEl.pause();
+    target = null;
+    return;
+  }
+  target = { ...w.t, start: w.start, paused: w.paused };
+  const audio = id.startsWith("audio:");
+  if (audio) {
+    if (playerReady && loadedId) player.pauseVideo();
+    if (id !== loadedId || w.rev !== loadedRev) {
+      loadedId = id;
+      loadedRev = w.rev;
+      audioEl.src = id.slice(6);
+      audioEl.currentTime = 0;
     }
+    if (w.paused) audioEl.pause();
+    else if (audioEl.paused) audioEl.play().catch(() => { ui.ytBlocked = true; render(); });
     return;
   }
-  if (!state?.host || state.game.status !== "jeu" || !state.play || state.play.ended) {
-    if (playerReady && loadedId) { player.pauseVideo(); }
-    return;
-  }
+  audioEl.pause();
   ensurePlayer();
   if (!playerReady) return;
-  const cur = state.play.current;
-  const id = cur?.youtube_id;
-  if (!id) return;
-  if (id !== loadedId || state.play.rev !== loadedRev) {
+  if (id !== loadedId || w.rev !== loadedRev) {
     loadedId = id;
-    loadedRev = state.play.rev;
-    player.loadVideoById({ videoId: id, startSeconds: state.game.start_at || 0 });
-    // Le navigateur peut bloquer la lecture automatique : on propose un bouton.
-    setTimeout(() => {
-      const st = player.getPlayerState?.();
-      if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING && !state.play.paused) { ui.ytBlocked = true; render(); }
-    }, 2500);
+    loadedRev = w.rev;
+    player.loadVideoById({ videoId: id, startSeconds: w.start });
+    if (!bk()) {
+      // Le navigateur peut bloquer la lecture automatique : on propose un bouton.
+      setTimeout(() => {
+        const st = player.getPlayerState?.();
+        if (loadedId === id && !fixing && st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING && !state.play?.paused) { ui.ytBlocked = true; render(); }
+      }, 2500);
+    }
   }
-  if (state.play.paused) player.pauseVideo();
+  if (w.paused) player.pauseVideo();
   else if (player.getPlayerState?.() === YT.PlayerState.PAUSED) player.playVideo();
+}
+
+async function videoBlocked() {
+  const t = target;
+  if (!t || fixing === t.uid) return;
+  fixing = t.uid;
+  const done = tried[t.uid] ||= new Set();
+  done.add(loadedId);
+  try {
+    if (!t._cands) {
+      toast("Vidéo bloquée par YouTube, je cherche une autre version…");
+      const r = await api("match", { artist: t.artist, title: t.title, duration: t.duration });
+      t._cands = (r.candidates || r.cands || []).map((c) => c.id || c.youtube_id).filter(Boolean);
+      target && target.uid === t.uid && (target._cands = t._cands);
+    }
+    const next = t._cands.find((x) => !done.has(x));
+    if (next) {
+      override[t.uid] = next;
+    } else {
+      const r = await api("find", { q: `${t.artist} ${t.title}` });
+      const hit = (r.tracks || []).find((x) => x.preview_url);
+      if (!hit) { toast("Aucune version lisible trouvée. Passe au son suivant.", true); return; }
+      override[t.uid] = "audio:" + hit.preview_url;
+      toast("Seul un extrait de 30 secondes est disponible pour ce son.");
+    }
+    loadedId = null;
+  } catch {
+    toast("Cette vidéo ne peut pas être lue ici. Passe au son suivant.", true);
+  } finally {
+    fixing = null;
+    syncPlayer();
+  }
+}
+
+function videoPlaying() {
+  const t = target;
+  const id = t && override[t.uid];
+  // On retient la version qui marche, pour la playlist et les prochaines écoutes.
+  if (id && !id.startsWith("audio:") && persisted[t.uid] !== id) {
+    persisted[t.uid] = id;
+    api("action", { type: "set_video", uid: t.uid, youtube_id: id, me: ui.me }).catch(() => {});
+  }
 }
 
 // ---------------------------------------------------------------------------

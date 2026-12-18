@@ -46,7 +46,7 @@ const locked = (d: Data, name: string) =>
 
 const HOST_ACTIONS = new Set([
   "settings", "start", "resume", "back", "step", "next", "prev", "pause", "found", "archive", "wipe", "password",
-  "remove_player", "add_players", "bracket_start", "bracket_exit", "bracket_pick", "bracket_play", "bracket_undo",
+  "remove_player", "add_players", "bracket_start", "bracket_exit", "bracket_pick", "bracket_play", "bracket_undo", "set_video",
 ]);
 
 // deno-lint-ignore no-explicit-any
@@ -200,6 +200,13 @@ async function action(body: any, token: string | null) {
         const name = findPlayer(d, me);
         if (!playersOf(d).includes(name)) return "Tu n'es pas dans la liste des joueurs.";
         return vote(d, name, Number(body.side)) ?? true;
+      }
+      case "set_video": {
+        const t = d.tracks.find((x) => x.uid === body.uid);
+        const id = String(body.youtube_id || "");
+        if (!t || !/^[\w-]{11}$/.test(id)) return "Vidéo invalide.";
+        t.youtube_id = id;
+        return true;
       }
       case "remove_player":
         d.players = d.players.filter((n) => n !== body.name);
