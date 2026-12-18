@@ -372,8 +372,37 @@ def youtube_search(query):
 YTMUSIC_SONGS_FILTER = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
 
 
-def _walk_music(node, out):
+SONG_LABELS = {"titre", "song"}
+VIDEO_LABELS = {"vidéo", "video"}
+OTHER_LABELS = {"artiste", "artist", "album", "single", "ep", "playlist", "profil", "profile",
+                "épisode", "episode", "podcast"}
+
+
+def _music_entry(video_id, title, subtitle, songs_only):
+    meta = [m.strip() for m in subtitle.split("•")]
+    label = meta[0].casefold() if meta else ""
+    if label in OTHER_LABELS:
+        return None
+    is_song = songs_only or label in SONG_LABELS
+    if label in SONG_LABELS | VIDEO_LABELS:
+        meta = meta[1:]
+    length = meta[-1] if meta and re.fullmatch(r"\d+:\d{2}(:\d{2})?", meta[-1]) else ""
+    return {"id": video_id, "title": title, "channel": meta[0] if meta else "",
+            "length": length, "verified": is_song, "music": is_song}
+
+
+def _walk_music(node, out, songs_only):
     if isinstance(node, dict):
+        card = node.get("musicCardShelfRenderer")  # « meilleur résultat » en haut de la recherche
+        if card:
+            runs = (card.get("title") or {}).get("runs") or [{}]
+            video_id = ((card.get("onTap") or runs[0].get("navigationEndpoint") or {})
+                        .get("watchEndpoint") or {}).get("videoId")
+            subtitle = "".join(r.get("text", "") for r in (card.get("subtitle") or {}).get("runs", []))
+            entry = video_id and _music_entry(video_id, "".join(r.get("text", "") for r in runs),
+                                              subtitle, songs_only)
+            if entry:
+                out.append(entry)
         item = node.get("musicResponsiveListItemRenderer")
         if item:
             video_id = (item.get("playlistItemData") or {}).get("videoId")
@@ -383,44 +412,50 @@ def _walk_music(node, out):
                 for c in item.get("flexColumns", [])
             ]
             if video_id and len(cols) >= 2:
-                meta = [m.strip() for m in cols[1].split("•")]
-                length = meta[-1] if meta and re.fullmatch(r"\d+:\d{2}(:\d{2})?", meta[-1]) else ""
-                out.append({
-                    "id": video_id,
-                    "title": cols[0],
-                    "channel": meta[0] if meta else "",
-                    "length": length,
-                    "verified": True,
-                    "music": True,
-                })
+                entry = _music_entry(video_id, cols[0], cols[1], songs_only)
+                if entry:
+                    out.append(entry)
         for child in node.values():
-            _walk_music(child, out)
+            _walk_music(child, out, songs_only)
     elif isinstance(node, list):
         for child in node:
-            _walk_music(child, out)
+            _walk_music(child, out, songs_only)
 
 
-def ytmusic_search(query):
-    """Titres YouTube Music (version audio officielle de l'album), sans clé d'API."""
+def _ytmusic_request(query, songs_only):
     body = {
         "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241211.01.00",
                                "hl": "fr", "gl": "FR"}},
         "query": query,
-        "params": requests.utils.unquote(YTMUSIC_SONGS_FILTER),
     }
-    try:
-        r = requests.post(
-            "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
-            json=body,
-            headers={**UA, "Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"},
-            timeout=TIMEOUT,
-        )
-        r.raise_for_status()
-        songs = []
-        _walk_music(r.json(), songs)
-        return songs[:8]
-    except (requests.RequestException, ValueError):
-        return []
+    if songs_only:
+        body["params"] = requests.utils.unquote(YTMUSIC_SONGS_FILTER)
+    r = requests.post(
+        "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
+        json=body,
+        headers={**UA, "Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"},
+        timeout=TIMEOUT,
+    )
+    r.raise_for_status()
+    found = []
+    _walk_music(r.json(), found, songs_only)
+    return found
+
+
+def ytmusic_search(query):
+    """Titres YouTube Music (version audio officielle de l'album), sans clé d'API.
+
+    La recherche filtrée « titres » revient vide depuis certains serveurs (dont Streamlit
+    Cloud) : on se rabat alors sur la recherche générale, dont on garde titres et vidéos.
+    """
+    for songs_only in (True, False):
+        try:
+            found = _ytmusic_request(query, songs_only)
+        except (requests.RequestException, ValueError):
+            found = []
+        if any(v["music"] for v in found):
+            return found[:10]
+    return []
 
 
 def _score(video, artist, title, duration, rank):
@@ -438,13 +473,15 @@ def _score(video, artist, title, duration, rank):
     if v_channel.endswith("topic") or "vevo" in v_channel:
         score += 2
     if video.get("music"):
-        score += 3  # version audio officielle : la même que sur Spotify/Deezer, sans intro de clip
+        score += 4  # version audio officielle : la même que sur Spotify/Deezer, sans intro de clip
     elif video.get("verified"):
         score += 1.5
     for word, malus in BAD_WORDS.items():
         if re.search(rf"\b{re.escape(word)}\b", v_title) and word not in want_title:
             score -= malus
     length = _seconds(video.get("length"))
+    if duration and not length and video.get("music"):
+        score += 2  # durée non affichée : un titre officiel a celle de l'album
     if duration and length:
         gap = abs(length - duration)
         # Les clips ont souvent une intro : un écart modéré reste acceptable.
