@@ -328,20 +328,48 @@ def add_block():
 
 
 def diagnostic():
-    """TEMPORAIRE : affiche la réponse brute de YouTube Music vue depuis le serveur."""
-    body = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241211.01.00",
-                                   "hl": "fr", "gl": "FR"}},
-            "query": "Daft Punk One More Time",
-            "params": requests.utils.unquote(sources.YTMUSIC_SONGS_FILTER)}
+    """TEMPORAIRE : teste plusieurs variantes de requête YouTube Music depuis le serveur."""
+    import json as _json
+    url = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false"
+    hdr = {**sources.UA, "Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"}
+    q = "Daft Punk One More Time"
+    filt = requests.utils.unquote(sources.YTMUSIC_SONGS_FILTER)
+
+    def ctx(version="1.20241211.01.00", gl="FR", visitor=None):
+        c = {"clientName": "WEB_REMIX", "clientVersion": version, "hl": "fr", "gl": gl}
+        if visitor:
+            c["visitorData"] = visitor
+        return {"client": c}
+
+    def show(label, body, headers=hdr):
+        try:
+            r = requests.post(url, json=body, headers=headers, timeout=10)
+            songs = []
+            try:
+                sources._walk_music(r.json(), songs)
+                keys = list(r.json().keys())
+            except ValueError:
+                keys = []
+            st.write(f"**{label}** → {r.status_code}, {len(r.text)} o, {len(songs)} titres, clés {keys}")
+            if not songs:
+                st.text(r.text[:600])
+            return r
+        except Exception as e:
+            st.write(label, repr(e))
+
+    r = show("A actuel", {"context": ctx(), "query": q, "params": filt})
+    visitor = None
     try:
-        r = requests.post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", json=body,
-                          headers={**sources.UA, "Origin": "https://music.youtube.com",
-                                   "Referer": "https://music.youtube.com/"}, timeout=10)
-        st.write("status", r.status_code, "taille", len(r.text))
-        st.code(r.text[:1500])
-    except Exception as e:
-        st.write("erreur", repr(e))
-    st.write("résultats parsés", sources.ytmusic_search("Daft Punk One More Time")[:3])
+        visitor = r.json()["responseContext"]["visitorData"]
+    except Exception:
+        pass
+    show("B visitorData", {"context": ctx(visitor=visitor), "query": q, "params": filt})
+    show("C sans filtre", {"context": ctx(), "query": q})
+    show("D version 2025", {"context": ctx("1.20250610.01.00"), "query": q, "params": filt})
+    show("E gl US", {"context": ctx(gl="US"), "query": q, "params": filt})
+    show("F en-tête visitor", {"context": ctx(visitor=visitor), "query": q, "params": filt},
+         {**hdr, "X-Goog-Visitor-Id": visitor or "", "X-Youtube-Client-Name": "67",
+          "X-Youtube-Client-Version": "1.20241211.01.00"})
 
 
 def page_player():
