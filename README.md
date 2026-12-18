@@ -7,7 +7,8 @@ puis on écoute la playlist mélangée et on devine qui a mis quoi.
 
 - **Jouer** (page d'accueil) : chaque joueur touche son prénom, puis colle un lien
   (Spotify, Deezer, YouTube, Apple Music, SoundCloud) ou tape simplement « artiste titre ».
-  La vidéo YouTube jouée est choisie en comparant artiste, titre, chaîne et durée ;
+  La version jouée vient en priorité de YouTube Music (audio officiel de l'album), sinon d'un clip YouTube,
+  choisie en comparant artiste, titre, chaîne et durée ;
   « Pas la bonne version ? » permet d'en choisir une autre ou de coller son propre lien.
   Pendant la partie, la page affiche le son en cours et le classement en direct.
 - **Hôte** (protégée par mot de passe) : réglages de l'édition (thème, quota, bonus),

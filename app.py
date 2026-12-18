@@ -234,7 +234,9 @@ def pending_block(me):
     track_card(track, big=True)
     playable = sources.is_playable(track)
     if track.get("youtube_id"):
-        st.markdown('<div class="muted">🎧 La version qui passera pendant la partie :</div>', unsafe_allow_html=True)
+        chosen = next((v for v in track.get("yt_options", []) if v["id"] == track["youtube_id"]), {})
+        kind = "version audio YouTube Music" if chosen.get("music") else "vidéo YouTube"
+        st.markdown(f'<div class="muted">🎧 Ce qui passera pendant la partie ({kind}) :</div>', unsafe_allow_html=True)
         st.video(f"https://www.youtube.com/watch?v={track['youtube_id']}")
     elif not playable:
         st.warning("Impossible de trouver une version jouable de ce son. Choisis une version ci-dessous.")
@@ -263,7 +265,8 @@ def version_picker(track):
                 track_card(
                     {"title": v["title"], "artist": v["channel"],
                      "cover": f"https://i.ytimg.com/vi/{v['id']}/mqdefault.jpg"},
-                    f"YouTube · {v['length']}" if v.get("length") else "YouTube",
+                    " · ".join(x for x in ["🎵 YouTube Music" if v.get("music") else "🎬 Clip YouTube",
+                                           v.get("length", "")] if x),
                 )
             if c2.button("Celle-ci", key=f"yt-{v['id']}", use_container_width=True):
                 ss.pending = {**track, "youtube_id": v["id"]}

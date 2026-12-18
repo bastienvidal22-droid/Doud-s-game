@@ -369,6 +369,60 @@ def youtube_search(query):
     return unique[:12]
 
 
+YTMUSIC_SONGS_FILTER = "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
+
+
+def _walk_music(node, out):
+    if isinstance(node, dict):
+        item = node.get("musicResponsiveListItemRenderer")
+        if item:
+            video_id = (item.get("playlistItemData") or {}).get("videoId")
+            cols = [
+                "".join(r.get("text", "") for r in
+                        (c.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text", {}).get("runs", []))
+                for c in item.get("flexColumns", [])
+            ]
+            if video_id and len(cols) >= 2:
+                meta = [m.strip() for m in cols[1].split("•")]
+                length = meta[-1] if meta and re.fullmatch(r"\d+:\d{2}(:\d{2})?", meta[-1]) else ""
+                out.append({
+                    "id": video_id,
+                    "title": cols[0],
+                    "channel": meta[0] if meta else "",
+                    "length": length,
+                    "verified": True,
+                    "music": True,
+                })
+        for child in node.values():
+            _walk_music(child, out)
+    elif isinstance(node, list):
+        for child in node:
+            _walk_music(child, out)
+
+
+def ytmusic_search(query):
+    """Titres YouTube Music (version audio officielle de l'album), sans clé d'API."""
+    body = {
+        "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241211.01.00",
+                               "hl": "fr", "gl": "FR"}},
+        "query": query,
+        "params": requests.utils.unquote(YTMUSIC_SONGS_FILTER),
+    }
+    try:
+        r = requests.post(
+            "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
+            json=body,
+            headers={**UA, "Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"},
+            timeout=TIMEOUT,
+        )
+        r.raise_for_status()
+        songs = []
+        _walk_music(r.json(), songs)
+        return songs[:8]
+    except (requests.RequestException, ValueError):
+        return []
+
+
 def _score(video, artist, title, duration, rank):
     v_title, v_channel = _norm(video["title"]), _norm(video["channel"])
     want_title, want_artist = _norm(QUERY_NOISE_RE.sub("", title)), _norm(artist)
@@ -383,7 +437,9 @@ def _score(video, artist, title, duration, rank):
         score += 1.5
     if v_channel.endswith("topic") or "vevo" in v_channel:
         score += 2
-    if video.get("verified"):
+    if video.get("music"):
+        score += 3  # version audio officielle : la même que sur Spotify/Deezer, sans intro de clip
+    elif video.get("verified"):
         score += 1.5
     for word, malus in BAD_WORDS.items():
         if re.search(rf"\b{re.escape(word)}\b", v_title) and word not in want_title:
@@ -402,11 +458,16 @@ def youtube_candidates(artist, title, duration=0):
     query = f"{artist} {clean}".strip()
     if not query:
         return []
+    songs = ytmusic_search(query)
     videos = youtube_search(query)
-    ranked = sorted(
-        enumerate(videos), key=lambda iv: -_score(iv[1], artist, title, duration, iv[0])
-    )
-    return [v for _, v in ranked]
+    scored = [(_score(v, artist, title, duration, i), v) for i, v in enumerate(songs)]
+    scored += [(_score(v, artist, title, duration, i), v) for i, v in enumerate(videos)]
+    seen, ranked = set(), []
+    for _, v in sorted(scored, key=lambda sv: -sv[0]):
+        if v["id"] not in seen:
+            seen.add(v["id"])
+            ranked.append(v)
+    return ranked
 
 
 def find_youtube(artist, title, duration=0):
