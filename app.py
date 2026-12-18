@@ -327,7 +327,44 @@ def add_block():
                 st.rerun()
 
 
+def diagnostic():
+    """TEMPORAIRE : détail brut de la recherche YouTube Music vue depuis le serveur."""
+    body = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20241211.01.00",
+                                   "hl": "fr", "gl": "FR"}}, "query": "Gazo DIE"}
+    r = requests.post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", json=body,
+                      headers={**sources.UA, "Origin": "https://music.youtube.com",
+                               "Referer": "https://music.youtube.com/"}, timeout=10)
+    rows = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            if "musicCardShelfRenderer" in o:
+                c = o["musicCardShelfRenderer"]
+                rows.append(("CARTE", "".join(x.get("text", "") for x in c.get("title", {}).get("runs", [])),
+                             "".join(x.get("text", "") for x in c.get("subtitle", {}).get("runs", []))))
+            if "musicResponsiveListItemRenderer" in o:
+                it = o["musicResponsiveListItemRenderer"]
+                cols = ["".join(x.get("text", "") for x in
+                                (c.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text", {}).get("runs", []))
+                        for c in it.get("flexColumns", [])]
+                rows.append(((it.get("playlistItemData") or {}).get("videoId"), *cols[:2]))
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(r.json())
+    st.write(r.status_code, len(r.text), len(rows))
+    for row in rows[:25]:
+        st.text(" | ".join(str(x) for x in row))
+    st.write(sources.ytmusic_search("Gazo DIE")[:5])
+
+
 def page_player():
+    if st.query_params.get("diag") == "ytm":
+        diagnostic()
+        return
     data = store.load()
     game = data["game"]
     players = store.players_of(data)
