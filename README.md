@@ -33,3 +33,7 @@ streamlit run app.py
 ```
 
 Sans secrets, l'app enregistre dans `partie_locale.json`.
+
+## Nouvelle version web
+
+La nouvelle version (Netlify) est dans le dossier [`web/`](web/) et en ligne sur https://doud-s-game.netlify.app

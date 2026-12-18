@@ -1,0 +1,9 @@
+{
+  "name": "doud-s-game",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "^11.1.14",
+    "@netlify/edge-functions": "^5.1.0"
+  }
+}
