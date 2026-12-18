@@ -286,3 +286,49 @@ textarea.field { height: auto; padding: 12px 16px; resize: vertical; }
 .pick .row .btn { padding: 0 14px; min-width: 0; }
 a.btn { text-decoration: none; color: var(--text); }
 .end-left h1 { font-size: clamp(40px, min(5.6vw, 9vh), 80px) !important; }
+
+/* ---------- bracket des sons ---------- */
+.duel { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: clamp(16px, 3vw, 40px); min-height: 0; }
+.duel-card { display: flex; flex-direction: column; gap: 14px; padding: clamp(16px, 2vw, 24px); border-radius: 26px; background: rgba(255,255,255,.04); border: 1.5px solid rgba(255,255,255,.08); transition: border-color .3s, background .3s; min-width: 0; }
+.duel-card.on { border-color: var(--accent); background: rgba(255,90,54,.08); }
+.duel-cover { position: relative; align-self: center; }
+.duel-cover img { width: min(22vw, 34vh, 300px); aspect-ratio: 1; border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
+.duel-eq { position: absolute; right: 12px; bottom: 12px; height: 28px; }
+.duel-eq span { width: 6px; height: 28px; }
+.duel-title { font-weight: 800; font-size: clamp(24px, 2.6vw, 40px); line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duel-card .sub { color: #cfc6b4; font-size: clamp(14px, 1.3vw, 18px); margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duel-votes { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
+.duel-votes .progress { flex: 1; }
+.vs { font-family: var(--display); font-weight: 800; font-size: clamp(28px, 3.4vw, 52px); color: var(--accent); text-align: center; }
+.champ-cover img { width: min(36vw, 58vh); aspect-ratio: 1; border-radius: 26px; box-shadow: 0 40px 90px rgba(0,0,0,.6); }
+.anim .champ-cover img { animation: pop .8s var(--ease); }
+.bk-board { width: min(1100px, 100%) !important; }
+.bk-rounds { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 6px; }
+.bk-round { display: flex; flex-direction: column; justify-content: space-around; gap: 12px; min-width: 190px; }
+.bk-match { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.bk-cell { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px; border-radius: 8px; min-width: 0; }
+.bk-cell img { width: 28px; height: 28px; border-radius: 6px; flex-shrink: 0; }
+.bk-cell span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-cell.won { background: rgba(255,90,54,.14); font-weight: 600; }
+.bk-cell.lost { opacity: .4; }
+.bk-cell.bye { color: var(--muted); font-style: italic; }
+.vote-card { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 20px; border: 1.5px solid var(--line); background: var(--panel); text-align: left; width: 100%; transition: border-color .2s, background .2s, transform .15s var(--ease); }
+.vote-card:active { transform: scale(.98); }
+.vote-card.on { border-color: var(--accent); background: #221b1a; }
+.vote-card img { width: 84px; height: 84px; border-radius: 14px; flex-shrink: 0; }
+.vote-card .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.vote-card .t b { font-family: var(--display); font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vote-card .t span { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vote-count { font-family: var(--display); font-weight: 800; font-size: 22px; }
+@media (max-width: 820px) { .duel { grid-template-columns: 1fr; } .duel-cover img { width: min(60vw, 240px); } }
+.vote-card .t .owner { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); margin-top: 2px; }
+.vote-card .t .owner .avatar { font-size: 10px; }
+.bk-t { display: flex; flex-direction: column; min-width: 0; }
+.bk-t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-t small { color: var(--muted); font-size: 11px; }
+.duel-card .owner, .tv-copy .owner { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: clamp(14px, 1.3vw, 18px); font-weight: 600; }
+.duel-card .owner .avatar { font-size: 13px; }
+.owner-line { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+.owner-line .avatar { font-size: 11px; }
+.bk-t small { display: inline-flex; align-items: center; gap: 5px; }
+.bk-t small i { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }

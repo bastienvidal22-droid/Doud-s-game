@@ -1,5 +1,6 @@
 // Données de la partie et règles du jeu.
 import type { Track } from "./sources.ts";
+import { type Bracket, bracketView, champion } from "./bracket.ts";
 
 export type StoredTrack = Track & { uid: string; user: string; added_at: string; yt_music?: boolean };
 
@@ -27,6 +28,7 @@ export type Edition = {
   title: string; mode: string; theme: string; date: string;
   scores: [string, number][];
   tracks: { title: string; artist: string; user: string; youtube_id: string; cover: string; found_by: string[] }[];
+  champion?: { title: string; artist: string; user: string; cover: string };
 };
 
 export type Data = {
@@ -37,6 +39,7 @@ export type Data = {
   play: Play | null;
   history: Edition[];
   host_hash: string;
+  bracket?: Bracket | null;
 };
 
 export function defaultGame(): Game {
@@ -85,6 +88,7 @@ export function normalize(raw: any): Data {
     players: raw.players || [],
     play,
     history: raw.history || [],
+    bracket: raw.bracket || null,
     host_hash: typeof raw.host_hash === "string" && raw.host_hash.startsWith("v2$") ? raw.host_hash : "",
   };
 }
@@ -150,6 +154,7 @@ export function smartShuffle(tracks: StoredTrack[], before?: string) {
 export function startGame(d: Data) {
   d.game.status = "jeu";
   d.play = { order: smartShuffle(d.tracks), index: 0, step: 0, found: {}, paused: false, rev: Date.now() };
+  d.bracket = null;
 }
 
 export function resumeGame(d: Data) {
@@ -186,7 +191,12 @@ export function archiveEdition(d: Data) {
       title: t.title || "", artist: t.artist || "", user: t.user, youtube_id: t.youtube_id || "", cover: t.cover || "",
       found_by: (play.found[t.uid] || []).filter((n) => n !== t.user),
     })),
+    ...(() => {
+      const c = byUid.get(champion(d.bracket) || "");
+      return c ? { champion: { title: c.title || "", artist: c.artist || "", user: c.user, cover: c.cover || "" } } : {};
+    })(),
   });
+  d.bracket = null;
   d.tracks = [];
   d.play = null;
   d.game.status = "collecte";
@@ -237,6 +247,7 @@ export function viewFor(d: Data, me: string, host: boolean) {
       view.missed = missed.slice(0, 3).map((t) => ({ ...pub(t), user: t.user }));
     }
   }
+  if (d.bracket && d.play && d.play.index >= d.play.order.length) view.bracket = bracketView(d, meName);
   if (host) {
     view.host = true;
     view.tracks = d.tracks.map((t) => ({ ...pub(t), user: t.user }));

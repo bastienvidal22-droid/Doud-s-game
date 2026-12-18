@@ -5,6 +5,7 @@ import {
   addPlayer, addTrack, playersOf, archiveEdition, checkPassword, type Data, findPlayer, hostToken, isHost, makeHash,
   normalize, normName, resumeGame, startGame, viewFor,
 } from "../lib/game.ts";
+import { pick, startBracket, undo, vote } from "../lib/bracket.ts";
 
 const KEY = "partie";
 const store = () => getStore({ name: "doud", region: "eu-central-1", consistency: "strong" });
@@ -45,7 +46,7 @@ const locked = (d: Data, name: string) =>
 
 const HOST_ACTIONS = new Set([
   "settings", "start", "resume", "back", "step", "next", "prev", "pause", "found", "archive", "wipe", "password",
-  "remove_player", "add_players",
+  "remove_player", "add_players", "bracket_start", "bracket_exit", "bracket_pick", "bracket_play", "bracket_undo",
 ]);
 
 // deno-lint-ignore no-explicit-any
@@ -160,6 +161,7 @@ async function action(body: any, token: string | null) {
         archiveEdition(d);
         return true;
       case "wipe":
+        d.bracket = null;
         d.tracks = [];
         d.play = null;
         d.players = [];
@@ -170,6 +172,34 @@ async function action(body: any, token: string | null) {
         if (!names.length) return "Indique au moins un prénom.";
         for (const n of names.slice(0, 60)) addPlayer(d, n);
         return true;
+      }
+      case "bracket_start":
+        if (!p || p.index < p.order.length) return "Termine d'abord la partie.";
+        if (d.bracket && !body.reset) {
+          d.bracket.active = true;
+          return true;
+        }
+        return startBracket(d) ?? true;
+      case "bracket_exit":
+        if (d.bracket) {
+          d.bracket.active = false;
+          d.bracket.playing = null;
+        }
+        return true;
+      case "bracket_pick":
+        return pick(d, Number(body.side)) ?? true;
+      case "bracket_undo":
+        return undo(d) ?? true;
+      case "bracket_play":
+        if (!d.bracket) return "Pas de bracket.";
+        d.bracket.playing = body.side === 0 || body.side === 1 ? body.side : null;
+        d.bracket.rev = Date.now();
+        return true;
+      case "bracket_vote": {
+        if (!me) return "Indique ton prénom.";
+        const name = findPlayer(d, me);
+        if (!playersOf(d).includes(name)) return "Tu n'es pas dans la liste des joueurs.";
+        return vote(d, name, Number(body.side)) ?? true;
       }
       case "remove_player":
         d.players = d.players.filter((n) => n !== body.name);

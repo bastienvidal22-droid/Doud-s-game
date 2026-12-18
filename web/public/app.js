@@ -13,9 +13,10 @@ const ui = {
   newName: "", addNames: "", q: "", results: null, searching: false, pick: null, cands: [], candIdx: 0, matching: false,
   showVersions: false, previewYt: false, ytLink: "", adding: false,
   tab: "lancer", form: null, password: "", password2: "", board: false, guess: null, guessFor: null,
-  history: null, busy: false, ytBlocked: false,
+  history: null, busy: false, ytBlocked: false, bracketBoard: false,
 };
 let state = null;
+const bk = () => (state?.play?.ended && state.bracket?.active ? state.bracket : null);
 let etag = null;
 let lastKey = null, nextKey = null;
 // Classe « anim » seulement quand on arrive sur un nouvel écran : pas de clignotement à chaque mise à jour.
@@ -259,6 +260,7 @@ function versionsBlock() {
 
 function liveView() {
   const p = state.play;
+  if (bk()) return bracketPhoneView();
   if (p.ended) return endPhoneView();
   const cur = p.current;
   const pct = Math.round((p.index / Math.max(1, p.total)) * 100);
@@ -371,6 +373,7 @@ function tracksTab() {
 
 function tvView() {
   const p = state.play;
+  if (bk()) return tvBracket();
   if (p.ended) return tvEnd();
   const cur = p.current;
   const pct = Math.round((p.index / Math.max(1, p.total)) * 100);
@@ -448,9 +451,81 @@ function tvEnd() {
         ${missed ? `<div class="card" style="padding:16px 18px;display:flex;flex-direction:column;gap:4px"><span class="muted" style="font-size:13px">Un son que personne n'a trouvé</span><b style="font-size:16px">${esc(missed.artist)} · ${esc(missed.title)}, mis par ${esc(missed.user)}</b></div>` : ""}
         <div style="display:flex;flex-direction:column;gap:10px;margin-top:auto">
           ${ids.length ? `<a class="btn" href="https://www.youtube.com/watch_videos?video_ids=${ids.join(",")}" target="_blank" rel="noopener">Ouvrir la playlist sur YouTube</a>` : ""}
-          <button class="btn primary" data-act="archive">Archiver l'édition</button>
+          ${(state.tracks || []).length > 1 ? `<button class="btn primary" data-act="bracketStart">${state.bracket ? (state.bracket.champion ? "Revoir le bracket des sons" : "Reprendre le bracket des sons") : "Enchaîner avec le bracket des sons"}</button>` : ""}
+          <button class="btn ${(state.tracks || []).length > 1 ? "" : "primary"}" data-act="archive">Archiver l'édition</button>
           <button class="btn ghost small" data-act="prev">Revenir au dernier son</button></div>
       </div></div></div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Bracket des sons
+// ---------------------------------------------------------------------------
+function bracketCard(t, side, b) {
+  const playing = b.playing === side;
+  const votes = b.match.votes[side];
+  const total = b.match.votes[0].length + b.match.votes[1].length;
+  const pct = total ? Math.round((votes.length / total) * 100) : 0;
+  return `<div class="duel-card ${playing ? "on" : ""}">
+    <div class="duel-cover"><img class="cover" src="${esc(t.cover)}" alt="">${playing ? `<div class="eq duel-eq" aria-hidden="true">${[0.9, 1.2, 0.7, 1.1].map((d) => `<span style="animation-duration:${d}s"></span>`).join("")}</div>` : ""}</div>
+    <div style="min-width:0"><h2 class="duel-title">${esc(t.title)}</h2><div class="sub">${esc(t.artist)}</div><div class="owner">${avatar(t.user, 30)}mis par ${esc(t.user)}</div></div>
+    <div class="duel-votes"><div class="progress"><div style="width:${pct}%"></div></div><span>${votes.length} vote${votes.length > 1 ? "s" : ""}</span></div>
+    <div class="stack" style="min-height:34px">${votes.map((n) => avatar(n)).join("")}</div>
+    <div class="row"><button class="btn" data-act="bracketPlay" data-side="${side}">${playing ? ico.pause + "Pause" : ico.play + "Écouter"}</button>
+    <button class="btn primary" style="flex:1" data-act="bracketPick" data-side="${side}">Qualifier</button></div>
+  </div>`;
+}
+
+function tvBracket() {
+  const b = state.bracket;
+  const controls = `<div class="tv-bottom"><div class="controls">
+      <button class="icon-btn" aria-label="Annuler la dernière qualification" data-act="bracketUndo" ${b.canUndo ? "" : "disabled"}>${ico.prev}</button>
+      <button class="icon-btn" aria-label="Tableau du bracket" data-act="bracketBoard">${ico.trophy}</button>
+      <button class="icon-btn" aria-label="Plein écran" data-act="fullscreen">${ico.full}</button>
+      <button class="icon-btn" aria-label="Retour aux résultats" data-act="bracketExit">${ico.exit}</button></div>
+    <span class="muted" style="font-size:14px">${b.match ? "Votez sur vos téléphones · 1 / 2 : écouter · Espace : couper" : ""}</span></div>`;
+  if (!b.match && b.champion) {
+    const c = b.champion;
+    return `<div class="tv${A("bracket:champion")}"><div class="tv-bg on" style="background-image:url('${esc(c.cover)}')"></div>
+      <div class="tv-top"><span class="logo">LE BRACKET DES SONS</span><span>${esc(state.game.title)}</span></div>
+      <div class="tv-main"><div class="champ-cover"><img class="cover" src="${esc(c.cover)}" alt=""></div>
+        <div class="tv-copy"><span class="kicker">Le son de l'édition</span><h1 class="song">${esc(c.title)}</h1><span class="sub">${esc(c.artist)}</span><div class="owner" style="font-size:clamp(16px,1.6vw,22px)">${avatar(c.user, 40)}mis par ${esc(c.user)}</div>
+        <div class="tv-actions"><button class="btn" data-act="bracketBoard">${ico.trophy}Voir le tableau</button><button class="btn primary" data-act="bracketExit">Retour aux résultats</button></div></div></div>
+      ${controls}${ui.bracketBoard ? bracketOverlay() : ""}</div>`;
+  }
+  const m = b.match;
+  return `<div class="tv${A("bracket:" + m.key)}">
+    <div class="tv-top"><span class="logo">LE BRACKET DES SONS</span><span><b>${esc(m.round)}</b> · match ${m.number} / ${m.count}</span></div>
+    <div class="duel">${bracketCard(m.a, 0, b)}<div class="vs" aria-hidden="true">VS</div>${bracketCard(m.b, 1, b)}</div>
+    ${controls}${ui.bracketBoard ? bracketOverlay() : ""}</div>`;
+}
+
+function bracketOverlay() {
+  const b = state.bracket;
+  const cell = (t, won, lost) => t ? `<div class="bk-cell ${won ? "won" : ""} ${lost ? "lost" : ""}"><img class="cover" src="${esc(t.cover)}" alt=""><span class="bk-t"><span>${esc(t.title)}</span><small><i style="background:${color(t.user)}"></i>${esc(t.user)}</small></span></div>` : `<div class="bk-cell bye"><span>Exempt</span></div>`;
+  return `<div class="overlay" data-act="bracketBoard"><div class="card bk-board" data-stop="1">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><h2 style="font-size:28px">Le tableau</h2>
+    <div style="display:flex;gap:8px">${state.host ? `<button class="btn small" data-act="bracketRestart">Nouveau tirage</button>` : ""}<button class="icon-btn" aria-label="Fermer" data-act="bracketBoard">${ico.x}</button></div></div>
+    <div class="bk-rounds">${b.rounds.map((r) => `<div class="bk-round"><span class="label">${esc(r.name)}</span>${r.matches.map((mt) => `<div class="bk-match">${cell(mt.a, mt.w === 0 && mt.b, mt.w === 1)}${cell(mt.b, mt.w === 1, mt.w === 0 && mt.b)}</div>`).join("")}</div>`).join("")}
+    ${b.champion ? `<div class="bk-round"><span class="label">Champion</span><div class="bk-match">${cell(b.champion, true, false)}</div></div>` : ""}</div>
+  </div></div>`;
+}
+
+function bracketPhoneView() {
+  const b = state.bracket;
+  if (!b.match) {
+    const c = b.champion;
+    return `<div class="phone${A("pbracket:champion")}">${header(`<span class="live-dot">Bracket</span>`)}
+      <div class="card now">${c ? `<img class="cover pop" src="${esc(c.cover)}" alt="" style="width:160px;height:160px;border-radius:18px"><span class="label">Le son de l'édition</span><h2 style="font-size:28px">${esc(c.title)}</h2><span class="muted">${esc(c.artist)}</span><span class="owner-line">${avatar(c.user, 24)}mis par ${esc(c.user)}</span>` : `<h2>Bracket terminé</h2>`}</div></div>`;
+  }
+  const m = b.match;
+  const voted = m.myVote;
+  const opt = (t, side) => `<button class="vote-card ${voted === side ? "on" : ""}" data-act="bracketVote" data-side="${side}" aria-pressed="${voted === side}">
+    <img class="cover" src="${esc(t.cover)}" alt=""><span class="t"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span><span class="owner">${avatar(t.user, 20)}mis par ${esc(t.user)}</span></span>
+    ${voted !== null ? `<span class="vote-count">${m.votes[side].length}</span>` : ""}${b.playing === side ? `<span class="live-dot" style="font-size:10px">Écoute</span>` : ""}</button>`;
+  return `<div class="phone${A("pbracket:" + m.key)}">${header(`<span class="live-dot">Bracket</span>`)}
+    <section style="display:flex;flex-direction:column;gap:6px"><span class="label">${esc(m.round)} · match ${m.number} / ${m.count}</span><h1 style="font-size:34px;font-weight:800">Ton son préféré ?</h1></section>
+    <div style="display:flex;flex-direction:column;gap:10px">${opt(m.a, 0)}<div class="vs" style="font-size:18px" aria-hidden="true">VS</div>${opt(m.b, 1)}</div>
+    <p class="muted" style="text-align:center;font-size:13px;margin:0">${voted === null ? "Touche un son pour voter. Tu peux changer d'avis jusqu'à la qualification." : "Vote enregistré. L'hôte qualifie le gagnant à l'écran."}</p></div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -462,6 +537,7 @@ function archivesView() {
     <h1 style="font-size:clamp(36px,6vw,56px);font-weight:800">Archives</h1>
     ${h === null ? `<p class="muted">Chargement…</p>` : !h.length ? `<p class="muted">Aucune édition archivée pour l'instant.</p>` : h.map((ed) => `<article class="card ed">
       <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline"><h2 style="font-size:28px">${esc(ed.title)}</h2><span class="muted">${esc(ed.date)}${ed.mode === "theme" && ed.theme ? ` · ${esc(ed.theme)}` : ""}</span></div>
+      ${ed.champion ? `<div style="display:flex;align-items:center;gap:12px"><img class="thumb cover" src="${esc(ed.champion.cover)}" alt="" style="width:52px;height:52px"><div><span class="label">Son de l'édition</span><div><b>${esc(ed.champion.title)}</b> <span class="muted">· ${esc(ed.champion.artist)} · mis par ${esc(ed.champion.user)}</span></div></div></div>` : ""}
       <div class="who">${(ed.scores || []).map(([n, p], i) => `<span>${i < 3 ? ["🥇", "🥈", "🥉"][i] + " " : ""}${esc(n)}<b>${p}</b></span>`).join("")}</div>
       <div class="ed-tracks">${(ed.tracks || []).map((t) => `<div class="it"><img class="thumb cover" src="${esc(t.cover || (t.youtube_id ? `https://i.ytimg.com/vi/${t.youtube_id}/mqdefault.jpg` : ""))}" alt="" loading="lazy" style="width:44px;height:44px">
         <div class="t"><b>${esc(t.title || "Sans titre")}</b><span class="muted">${esc(t.artist)}${t.artist ? " · " : ""}mis par ${esc(t.user)}</span></div></div>`).join("")}</div>
@@ -583,6 +659,18 @@ const handlers = {
     ui.guess.has(n) ? ui.guess.delete(n) : ui.guess.add(n);
     render();
   },
+  bracketStart: async () => { unlockAudio(); await act("bracket_start"); },
+  bracketRestart: async () => { if (confirm("Recommencer le bracket avec un nouveau tirage ?")) await act("bracket_start", { reset: true }); },
+  bracketExit: async () => { await act("bracket_exit"); },
+  bracketPick: async (el) => { await act("bracket_pick", { side: +el.dataset.side }); },
+  bracketUndo: async () => { await act("bracket_undo"); },
+  bracketPlay: async (el) => {
+    unlockAudio();
+    const side = +el.dataset.side;
+    await act("bracket_play", { side: state.bracket.playing === side ? null : side });
+  },
+  bracketVote: async (el) => { await act("bracket_vote", { side: +el.dataset.side }); },
+  bracketBoard: () => { ui.bracketBoard = !ui.bracketBoard; render(); },
   validate: async () => { await act("next", { names: [...ui.guess] }); },
   skip: async () => { await act("next"); },
   prev: async () => { await act("prev"); },
@@ -688,6 +776,13 @@ document.addEventListener("paste", (ev) => {
 document.addEventListener("keydown", (ev) => {
   if (ROUTE !== "host" || !state?.play || state.game.status !== "jeu" || ev.target.closest("input, textarea")) return;
   const p = state.play;
+  const b = bk();
+  if (b) {
+    if (b.match && (ev.key === "1" || ev.key === "2")) { ev.preventDefault(); act("bracket_play", { side: b.playing === +ev.key - 1 ? null : +ev.key - 1 }); }
+    else if (ev.code === "Space") { ev.preventDefault(); act("bracket_play", { side: null }); }
+    else if (ev.key === "Escape" && ui.bracketBoard) { ui.bracketBoard = false; render(); }
+    return;
+  }
   if (ev.code === "Space") { ev.preventDefault(); handlers.pause(); }
   else if (ev.key === "ArrowRight" && !p.ended) {
     ev.preventDefault();
@@ -725,6 +820,20 @@ function ensurePlayer() {
 function unlockAudio() { ensurePlayer(); }
 
 function syncPlayer() {
+  const b = bk();
+  if (state?.host && b) {
+    const side = b.playing;
+    const t = b.match && side !== null ? (side === 0 ? b.match.a : b.match.b) : null;
+    if (!t?.youtube_id) { if (playerReady && loadedId) player.pauseVideo(); return; }
+    ensurePlayer();
+    if (!playerReady) return;
+    if (t.youtube_id !== loadedId || b.rev !== loadedRev) {
+      loadedId = t.youtube_id;
+      loadedRev = b.rev;
+      player.loadVideoById({ videoId: t.youtube_id, startSeconds: Math.max(state.game.start_at || 0, 30) });
+    }
+    return;
+  }
   if (!state?.host || state.game.status !== "jeu" || !state.play || state.play.ended) {
     if (playerReady && loadedId) { player.pauseVideo(); }
     return;
